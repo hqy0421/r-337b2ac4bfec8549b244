@@ -14,7 +14,15 @@ function normalizeRow(item, index, wave, catalog) {
   const kernel = catalog.get(item.kernel);
   const start = integer(item.start, 0, wave.points - 1, 'Start');
   const end = integer(item.end, start + 1, wave.points, 'End');
-  return { label, kernel: kernel.id, start, end, mode };
+  const row = { label, kernel: kernel.id, start, end, mode };
+  if (item.tolerance !== undefined && item.tolerance !== null && item.tolerance !== '') {
+    const tolerance = typeof item.tolerance === 'number' ? item.tolerance : Number(String(item.tolerance).trim());
+    if (!Number.isFinite(tolerance) || tolerance < 0) {
+      throw new RangeError('Window tolerance must be a non-negative number (row ' + (index + 1) + ')');
+    }
+    row.tolerance = tolerance;
+  }
+  return row;
 }
 
 export function worksheetSpec(input, catalog) {
@@ -34,11 +42,15 @@ export function parseWindows(text) {
     const line = raw.trim();
     if (!line) continue;
     const parts = line.split(',').map(part => part.trim());
-    if (parts.length < 4 || parts.length > 5 || parts.slice(0, 4).some(part => !part)) {
-      throw new SyntaxError('Line ' + (index + 1) + ' needs label, kernel, start, end, and optional mode');
+    if (parts.length < 4 || parts.length > 6 || parts.slice(0, 4).some(part => !part)) {
+      throw new SyntaxError('Line ' + (index + 1) + ' needs label, kernel, start, end, and optional mode and tolerance');
     }
-    const [label, kernel, start, end, mode] = parts;
-    rows.push({ label, kernel, start, end, mode: mode || 'auto' });
+    const [label, kernel, start, end, mode, tolerance] = parts;
+    const row = { label, kernel, start, end, mode: mode || 'auto' };
+    // Optional sixth column: this call's absolute error cap (a loose cap can
+    // select the compact float32 dot artifact when its bound covers the window).
+    if (tolerance !== undefined && tolerance !== '') row.tolerance = tolerance;
+    rows.push(row);
   }
   return rows;
 }

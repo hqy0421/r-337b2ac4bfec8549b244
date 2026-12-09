@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { emitKernel } from './wasm.mjs';
+import { emitKernel, emitCompactDot } from './wasm.mjs';
 import { KernelCatalog } from '../catalog/manifest.js';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
@@ -38,7 +38,14 @@ export async function build(out = output) {
       schema: 1, kernel: id, lot: 'bench-v1', left: { gain: leftGain, bias: 0.003 },
       right: { gain: rightGain, bias: -0.002 }, relativeTolerance: 1e-12, absoluteTolerance: 1e-10
     }));
-    kernels.push({ id, label, unit, reduction, entry: 'fold_' + id, tile, crossover, native, compat, calibration });
+    const kernel = { id, label, unit, reduction, entry: 'fold_' + id, tile, crossover, native, compat, calibration };
+    if (id === 'dot') {
+      const compactBytes = emitCompactDot();
+      if (!WebAssembly.validate(compactBytes)) throw new Error('Invalid compact Wasm for ' + id);
+      const compact = await put('assets/dot-compact.wasm', compactBytes);
+      kernel.compact = { ...compact, entry: 'fold_dot_compact', precision: 'float32', epsilon: 2 ** -23 };
+    }
+    kernels.push(kernel);
   }
   const catalog = { schema: 1, release: 'bench-v1', kernels };
   new KernelCatalog(catalog);

@@ -37,9 +37,14 @@
               <select name="mode">
                 <option value="auto">Automatic</option>
                 <option value="immediate">Avoid compiler wait</option>
-                <option value="native">Native only</option>
-                <option value="compat">Compatible only</option>
+                <option value="native">Native only (f64)</option>
+                <option value="compat">Compatible only (JS f64)</option>
+                <option value="compact">Compact float dot (f32)</option>
               </select>
+            </label>
+            <label>Error cap this run
+              <input name="tolerance" type="number" min="0" step="any" placeholder="calibration default"
+                title="Absolute error allowed for this call. A cap the compact float32 dot bound covers selects the on-demand compact artifact; a tighter or cancellation-prone window uses the exact f64 path.">
             </label>
           </div>
           <div class="actions">
@@ -89,7 +94,7 @@
           <label>Windows
             <textarea name="windows" rows="4" spellcheck="false" required></textarea>
           </label>
-          <p class="minor">One row per window: label, kernel ID, start, end, optional engine.</p>
+          <p class="minor">One row per window: label, kernel ID, start, end, optional engine, optional error cap. A loose cap on a dot row can use the compact f32 artifact.</p>
           <div class="actions">
             <button type="submit">Run worksheet</button>
             <button type="button" id="reset-windows">Use current signal defaults</button>
@@ -121,7 +126,7 @@
       </div>
       <form id="filters" class="fields evidence-fields">
         <label>Kernel<select name="kernel"><option value="">All</option></select></label>
-        <label>Engine<select name="route"><option value="">All</option><option>native</option><option>compat</option></select></label>
+        <label>Engine<select name="route"><option value="">All</option><option>native</option><option>compat</option><option>compact</option></select></label>
         <label>Operation
           <select name="operation"><option value="">All</option><option>execute</option><option>prepare</option><option>compare</option></select>
         </label>

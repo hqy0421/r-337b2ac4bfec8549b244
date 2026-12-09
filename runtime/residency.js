@@ -1,3 +1,5 @@
+export const ENGINE_ROUTES = ['native', 'compat', 'compact'];
+
 function emptyRecord(id, route) {
   return {
     id,
@@ -27,17 +29,22 @@ export class Residency {
   inspect(id) {
     const native = this.record(id, 'native');
     const compat = this.record(id, 'compat');
+    const compact = this.record(id, 'compact');
     return {
       native: native.state,
       compat: compat.state,
+      compact: compact.state,
       nativeCalls: native.calls,
       compatCalls: compat.calls,
+      compactCalls: compact.calls,
       nativeAttempts: native.attempts,
       compatAttempts: compat.attempts,
+      compactAttempts: compact.attempts,
       nativeFailure: native.failure,
       compatFailure: compat.failure,
-      joins: native.joins + compat.joins,
-      hits: native.hits + compat.hits
+      compactFailure: compact.failure,
+      joins: native.joins + compat.joins + compact.joins,
+      hits: native.hits + compat.hits + compact.hits
     };
   }
 
@@ -76,7 +83,7 @@ export class Residency {
   }
 
   release(id) {
-    const engines = ['native', 'compat'].map(route => this.record(id, route));
+    const engines = ENGINE_ROUTES.map(route => this.record(id, route));
     if (engines.some(item => item.state === 'loading')) {
       throw new Error('Wait for preparation before releasing ' + id);
     }

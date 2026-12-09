@@ -15,6 +15,18 @@ function scrollTable(table) {
 
 export function computeResult(run, select) {
   const breakdown = runBreakdown(run);
+  const compactFacts = [];
+  if (run.compactScreen) {
+    compactFacts.push(['Compact screen', run.compactScreen.admitted ? 'admitted · ' + run.compactScreen.reason : run.compactScreen.reason]);
+    if (Number.isFinite(run.compactScreen.bound)) {
+      compactFacts.push(['Compact f32 error bound', quantity(run.compactScreen.bound)]);
+      compactFacts.push(['Cap for this run', quantity(run.compactScreen.required)]);
+    }
+  }
+  if (run.compact?.ran) {
+    compactFacts.push(['Compact verification', run.compact.accepted ? 'accepted' : 'rejected · exact path rerun']);
+    compactFacts.push(['Compact observed error', quantity(run.compact.difference)]);
+  }
   return node('div', [
     node('p', [node('strong', quantity(run.value)), node('span', run.unit)], 'result-value'),
     facts([
@@ -26,9 +38,11 @@ export function computeResult(run, select) {
       ['Calibration lot', run.lot],
       ['Time to first computed block', millis(breakdown.firstBlockMs)],
       ['Whole operation', millis(run.trace.ms)],
-      ['History record', runButton(run, select)]
+      ['History record', runButton(run, select)],
+      ...compactFacts
     ]),
-    ...(run.recovery ? [node('p', 'Recovered using the compatible engine after ' + run.recovery.error, 'notice')] : [])
+    ...(run.recovery ? [node('p', 'Recovered using the ' + (run.recovery.to ?? 'compatible') + ' engine after ' + run.recovery.error, 'notice')] : []),
+    ...(run.fallback ? [node('p', 'Compact float32 result missed the error cap (' + quantity(run.fallback.difference) + ' > ' + quantity(run.fallback.tolerance) + '); the exact ' + run.fallback.to + ' path was computed and returned.', 'notice')] : [])
   ]);
 }
 

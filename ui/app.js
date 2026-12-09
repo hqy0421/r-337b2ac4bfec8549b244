@@ -58,8 +58,10 @@ class DeskPage {
     }
     byId('browser-facts').replaceChildren(
       facts([...describeBrowser(caps), ['Build', catalog.release]]),
-      node('div', dataTable('Split artifacts', ['Kernel', 'Wasm', 'Compatible JS', 'Calibration', 'Block size'], kernels.map(kernel => [
-        kernel.id, byteCount(kernel.native?.bytes), byteCount(kernel.compat?.bytes),
+      node('div', dataTable('Split artifacts', ['Kernel', 'Native Wasm', 'Compact f32 Wasm', 'Compatible JS', 'Calibration', 'Block size'], kernels.map(kernel => [
+        kernel.id, byteCount(kernel.native?.bytes),
+        kernel.compact ? byteCount(kernel.compact.bytes) + ' · ' + kernel.compact.entry : '—',
+        byteCount(kernel.compat?.bytes),
         byteCount(kernel.calibration.bytes), number(kernel.tile)
       ])), 'table-wrap')
     );

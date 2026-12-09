@@ -30,6 +30,7 @@ export function inspectBrowser(host = globalThis) {
 export function engineAvailability(kernel, caps) {
   const problems = [];
   if (!kernel.native) problems.push('no-wasm-artifact');
+  if (!kernel.compact) problems.push('no-compact-artifact');
   if (!caps.memory) problems.push('no-linear-memory');
   if (!caps.compile) problems.push('no-compiler');
   if (!caps.instantiate) problems.push('no-instantiator');
@@ -37,6 +38,9 @@ export function engineAvailability(kernel, caps) {
   return {
     native: Boolean(kernel.native && caps.native),
     compat: Boolean(kernel.compat),
+    // The compact dot artifact is another WebAssembly module, so it needs the
+    // same compiler/runtime capabilities as the native f64 kernel.
+    compact: Boolean(kernel.compact && caps.native),
     problems
   };
 }

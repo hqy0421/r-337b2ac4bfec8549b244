@@ -11,18 +11,18 @@ export class AssetLibrary {
     this.fetcher = fetcher;
     this.importer = importer;
     this.calibrations = new Map();
+    this.resolvedCalibrations = new Map();
     this.modules = new Map();
     this.bytesRead = 0;
   }
 
-  async binary(kernel, trace) {
-    const artifact = kernel.native;
+  async binary(kernel, trace, artifact = kernel.native) {
     if (!artifact) throw new Error('No native artifact for ' + kernel.id);
     return trace.measure('wasm-resource', async () => {
       const response = await responseFor(this.fetcher, artifact);
       const bytes = await response.arrayBuffer();
       if (bytes.byteLength !== artifact.bytes) {
-        throw new Error('Wasm size disagrees with catalog for ' + kernel.id);
+        throw new Error('Wasm size disagrees with catalog for ' + kernel.id + ' ' + artifact.url);
       }
       this.bytesRead += bytes.byteLength;
       return bytes;
@@ -41,7 +41,9 @@ export class AssetLibrary {
       if (bytes.byteLength !== kernel.calibration.bytes) throw new Error('Calibration size mismatch');
       this.bytesRead += bytes.byteLength;
       const document = JSON.parse(new TextDecoder().decode(bytes));
-      return calibrationFor(kernel, document);
+      const table = calibrationFor(kernel, document);
+      this.resolvedCalibrations.set(key, table);
+      return table;
     }, kernel.calibration.url);
     this.calibrations.set(key, promise);
     promise.catch(() => this.calibrations.delete(key));

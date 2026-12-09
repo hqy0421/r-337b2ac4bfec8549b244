@@ -10,8 +10,18 @@ export function referenceReview(workbench, runId) {
   if (!checkStoredWindow(run)) throw new RangeError('Select a completed calculation');
   const kernel = workbench.catalog.get(run.kernel);
   const window = workbench.window({ ...run.wave, start: run.start, end: run.end });
+  // A run may carry a per-call error cap (for example a lenient compact
+  // call); audit against that effective tolerance while keeping the frozen
+  // calibration lot and channel transform.
+  const auditCalibration = run.tolerance
+    ? {
+        ...run.calibration,
+        absoluteTolerance: run.tolerance.absoluteTolerance,
+        relativeTolerance: run.tolerance.relativeTolerance
+      }
+    : run.calibration;
   const reference = evaluateReference(kernel, window, run.calibration);
-  const assessment = auditReduction(run, reference, run.calibration, kernel.reduction);
+  const assessment = auditReduction(run, reference, auditCalibration, kernel.reduction);
   return {
     kernel: run.kernel,
     run: runId,

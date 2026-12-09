@@ -2,11 +2,12 @@ import { KernelCatalog } from '../catalog/manifest.js';
 import { engineAvailability, inspectBrowser } from '../catalog/capabilities.js';
 import { WaveLibrary, windowOf } from '../signal/wave.js';
 import { compareValues } from '../signal/calibration.js';
+import { compactAdmission, resolveRunTolerance, verifyCompactResult } from '../signal/compact.js';
 import { EngineLoader } from '../runtime/loader.js';
 import { AssetLibrary } from '../runtime/assets.js';
 import { computeWindow } from '../runtime/binding.js';
 import { CompileLane } from '../schedule/lane.js';
-import { canRecover, chooseRoute } from '../schedule/router.js';
+import { canRecover, chooseRoute, recoveryRoute } from '../schedule/router.js';
 import { applyPreparation, planPreparation } from '../schedule/preparation.js';
 import { RunHistory } from '../evidence/history.js';
 import { inventoryResources, ResourceLog } from '../evidence/resources.js';
@@ -70,14 +71,15 @@ export class Workbench {
     });
   }
 
-  select(kernel, mode, points) {
+  select(kernel, mode, points, compact = null) {
     return chooseRoute({
       kernel,
       mode,
       points,
       caps: this.caps,
       state: this.inspect(kernel.id),
-      history: this.history
+      history: this.history,
+      compact
     });
   }
 
@@ -95,11 +97,34 @@ export class Workbench {
       route: null,
       decision: null,
       wasReady: false,
-      recovery: null
+      recovery: null,
+      fallback: null,
+      compactScreen: null,
+      compact: null
     };
     this.active.set(trace.id, { id: trace.id, type: 'compute', kernel: kernel.id });
     try {
-      const decision = this.select(kernel, mode, window.length);
+      // The compact screen needs the calibrated sample transform. The
+      // calibration table is required by every route anyway, so load it once
+      // up front for dot calls that may consider the compact artifact.
+      let calibration = null;
+      if (kernel.compact && (mode === 'auto' || mode === 'compact')) {
+        calibration = await this.assets.calibration(kernel, trace);
+      }
+      const tolerance = resolveRunTolerance(input, calibration);
+      const screen = kernel.compact && (mode === 'auto' || mode === 'compact')
+        ? compactAdmission({ kernel, window, calibration, tolerance, caps: this.caps })
+        : null;
+      row.compactScreen = screen ? {
+        admitted: screen.admitted,
+        reason: screen.reason,
+        bound: screen.bound,
+        required: screen.required,
+        scale: screen.scale,
+        artifactUrl: screen.artifactUrl
+      } : null;
+
+      const decision = this.select(kernel, mode, window.length, screen);
       row.route = decision.route;
       row.decision = decision.reason;
       row.candidates = decision.candidates;
@@ -108,23 +133,71 @@ export class Workbench {
       try {
         binding = await this.loader.acquire(kernel, row.route, trace);
       } catch (error) {
-        if (!canRecover(mode, row.route, decision.availability)) throw error;
-        row.recovery = { from: row.route, error: error.message };
-        row.route = 'compat';
-        row.wasReady = this.inspect(kernel.id).compat === 'ready';
-        trace.mark('compat-recovery', error.message);
+        const recovery = recoveryRoute(mode, row.route, decision.availability)
+          ?? (canRecover(mode, row.route, decision.availability) ? 'compat' : null);
+        if (!recovery) throw error;
+        row.recovery = { from: row.route, to: recovery, error: error.message };
+        const failedRoute = row.route;
+        row.route = recovery;
+        row.wasReady = this.inspect(kernel.id)[row.route] === 'ready';
+        trace.mark(failedRoute === 'compact' ? 'compact-recovery' : 'compat-recovery', error.message);
         binding = await this.loader.acquire(kernel, row.route, trace);
       }
-      const result = trace.measureSync('compute', () => computeWindow(binding, window, trace), row.route);
+      let result = trace.measureSync('compute', () => computeWindow(binding, window, trace), row.route);
       this.loader.residency.used(kernel.id, row.route);
+
+      // Compact result guard: independently audit the float32 answer against
+      // the full-precision scalar reference. If cancellation or an overly
+      // tight cap makes the compact result unacceptable, rerun the window on
+      // the exact f64 path and return that result instead.
+      if (row.route === 'compact' && mode === 'auto') {
+        const audit = verifyCompactResult({
+          kernel,
+          window,
+          calibration: binding.calibration,
+          value: result.value,
+          tolerance
+        });
+        row.compact = {
+          ran: true,
+          accepted: audit.matches,
+          reason: audit.matches ? 'compact-verified' : 'compact-result-outside-tolerance',
+          bound: audit.bound,
+          difference: audit.difference,
+          allowed: audit.tolerance,
+          expected: audit.expected,
+          actual: audit.actual,
+          cancellation: audit.cancellation
+        };
+        trace.mark('compact-verification', audit.matches ? 'accepted' : 'rejected');
+        if (!audit.matches) {
+          const exactRoute = decision.availability.native ? 'native' : 'compat';
+          row.fallback = {
+            kind: 'accuracy',
+            from: 'compact',
+            to: exactRoute,
+            reason: row.compact.reason,
+            difference: audit.difference,
+            tolerance: audit.tolerance
+          };
+          trace.mark('compact-fallback', exactRoute);
+          row.route = exactRoute;
+          row.decision = 'compact-accuracy-fallback';
+          row.wasReady = this.inspect(kernel.id)[exactRoute] === 'ready';
+          binding = await this.loader.acquire(kernel, exactRoute, trace);
+          result = trace.measureSync('compute', () => computeWindow(binding, window, trace), exactRoute);
+          this.loader.residency.used(kernel.id, exactRoute);
+        }
+      }
+
       return this.archive(trace, kernel, 'ok', {
         ...row,
         ...result,
         lot: binding.calibration.lot,
         calibration: binding.calibration,
         tolerance: {
-          absoluteTolerance: binding.calibration.absoluteTolerance,
-          relativeTolerance: binding.calibration.relativeTolerance
+          absoluteTolerance: tolerance.absoluteTolerance,
+          relativeTolerance: tolerance.relativeTolerance
         }
       });
     } catch (error) {

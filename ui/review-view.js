@@ -4,13 +4,18 @@ import { dataTable, facts, millis, node, number, quantity } from './dom.js';
 
 const rationale = {
   'explicit-engine': 'Requested engine',
+  'explicit-compact': 'Requested compact float32 engine',
   'native-unavailable': 'Native artifact or browser capability unavailable',
   'resident-instance': 'Native binding is ready',
   'avoid-compiler-wait': 'Avoid waiting for a native binding',
   'only-native-artifact': 'Only native artifact available',
   'measured-cost': 'Lower estimated whole-operation time',
   'short-window': 'Window is below the kernel crossover',
-  'large-window': 'Window reaches the kernel crossover'
+  'large-window': 'Window reaches the kernel crossover',
+  'compact-error-bound': 'Compact f32 error bound fits this run’s cap',
+  'compact-admitted': 'Compact artifact admitted for this window',
+  'compact-only-available': 'Compact artifact is the only available engine',
+  'compact-accuracy-fallback': 'Compact result missed the cap; exact path rerun'
 };
 
 function cardTable(label, headings, rows) {

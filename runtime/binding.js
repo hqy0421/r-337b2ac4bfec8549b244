@@ -32,6 +32,34 @@ export function bindCompat(kernel, fold, calibration) {
   };
 }
 
+// Binding for the compact float32 dot artifact. The Wasm page holds
+// interleaved f32 pairs (8-byte stride); `fillPairs` writes through a
+// Float32Array view so calibrated samples are rounded to f32 exactly as the
+// compact ABI expects. Block boundaries stay aligned with the f64 kernel's
+// tile so the first-block reference checkpoint has the same scope.
+export function bindCompactWasm(kernel, instance, calibration) {
+  const compact = kernel.compact;
+  if (!compact) throw new Error('Kernel ' + kernel.id + ' has no compact artifact');
+  const exports = instance.exports;
+  const fold = exports[compact.entry];
+  const memory = exports.memory;
+  if (typeof fold !== 'function' || !memory?.buffer) {
+    throw new TypeError('Cannot bind compact ABI for ' + kernel.id);
+  }
+  if (memory.buffer.byteLength < kernel.tile * 8) {
+    throw new RangeError('Compact memory cannot hold the catalog tile of f32 pairs');
+  }
+  return {
+    kernel: kernel.id,
+    route: 'compact',
+    precision: compact.precision ?? 'float32',
+    calibration,
+    tile: kernel.tile,
+    scratch: () => new Float32Array(memory.buffer, 0, kernel.tile * 2),
+    fold: (_pairs, count, carry) => fold(count, carry)
+  };
+}
+
 export function computeWindow(binding, window, trace) {
   const scratch = binding.scratch();
   let carry = 0;

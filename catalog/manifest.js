@@ -46,7 +46,8 @@ function checkedKernel(row) {
   }
   const native = row.native ? localAsset(row.native, 'wasm') : null;
   const compat = row.compat ? localAsset(row.compat, 'js') : null;
-  if (!native && !compat) throw new Error('Kernel has no implementation: ' + id);
+  const compact = row.compact ? checkedCompact(row.compact) : null;
+  if (!native && !compat && !compact) throw new Error('Kernel has no implementation: ' + id);
   return Object.freeze({
     id,
     label,
@@ -57,8 +58,23 @@ function checkedKernel(row) {
     crossover: row.crossover,
     native,
     compat,
+    compact,
     calibration: localAsset(row.calibration, 'json')
   });
+}
+
+function checkedCompact(input) {
+  const asset = localAsset(input, 'wasm');
+  const entry = typeof input.entry === 'string' && exported.test(input.entry)
+    ? input.entry
+    : 'fold_dot_compact';
+  const precision = input.precision ?? 'float32';
+  if (precision !== 'float32') throw new TypeError('Unsupported compact precision');
+  const epsilon = input.epsilon ?? 2 ** -23;
+  if (!Number.isFinite(epsilon) || epsilon <= 0 || epsilon >= 1) {
+    throw new RangeError('Compact error epsilon must be a positive fraction');
+  }
+  return Object.freeze({ ...asset, entry, precision, epsilon });
 }
 
 export class KernelCatalog {
@@ -88,7 +104,7 @@ export class KernelCatalog {
 
   assets(id, route) {
     const kernel = this.get(id);
-    if (!['native', 'compat'].includes(route)) throw new Error('Unknown engine');
+    if (!['native', 'compat', 'compact'].includes(route)) throw new Error('Unknown engine');
     const code = kernel[route];
     if (!code) return [];
     return [code, kernel.calibration];

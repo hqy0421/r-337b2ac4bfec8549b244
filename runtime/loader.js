@@ -1,4 +1,4 @@
-import { bindCompat, bindNative } from './binding.js';
+import { bindCompat, bindCompactWasm, bindNative } from './binding.js';
 import { Residency } from './residency.js';
 
 async function joinResources(first, second) {
@@ -20,7 +20,9 @@ export class EngineLoader {
     return this.residency.acquire(kernel.id, route, async () => {
       const binding = route === 'native'
         ? await this.native(kernel, trace)
-        : await this.compat(kernel, trace);
+        : route === 'compact'
+          ? await this.compact(kernel, trace)
+          : await this.compat(kernel, trace);
       trace.mark('resources-ready', route);
       return binding;
     }, trace);
@@ -36,6 +38,20 @@ export class EngineLoader {
     const [module, table] = await joinResources(code, calibration);
     const instance = await trace.measure('instantiate', () => this.wasm.instantiate(module, {}), kernel.entry);
     return bindNative(kernel, instance, table);
+  }
+
+  async compact(kernel, trace) {
+    const artifact = kernel.compact;
+    if (!artifact) throw new Error('No compact artifact for ' + kernel.id);
+    const calibration = this.assets.calibration(kernel, trace);
+    const code = this.assets.binary(kernel, trace, artifact).then(bytes =>
+      this.lane.submit(kernel.id, () =>
+        trace.measure('compile', () => this.wasm.compile(bytes), artifact.url),
+      trace)
+    );
+    const [module, table] = await joinResources(code, calibration);
+    const instance = await trace.measure('instantiate', () => this.wasm.instantiate(module, {}), artifact.entry);
+    return bindCompactWasm(kernel, instance, table);
   }
 
   async compat(kernel, trace) {

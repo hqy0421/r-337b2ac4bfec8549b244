@@ -54,7 +54,7 @@ export class ResourceLog {
   }
 
   forTrace(trace, kernel) {
-    const paths = [kernel.native?.url, kernel.compat?.url, kernel.calibration.url].filter(Boolean);
+    const paths = [kernel.native?.url, kernel.compat?.url, kernel.compact?.url, kernel.calibration.url].filter(Boolean);
     return this.since(trace.start, trace.end, paths);
   }
 }
@@ -90,6 +90,7 @@ export function inventoryResources(entries, catalog) {
   for (const kernel of catalog.list()) {
     for (const [kind, artifact] of [
       ['wasm', kernel.native],
+      ['compact-wasm', kernel.compact],
       ['compatible', kernel.compat],
       ['calibration', kernel.calibration]
     ]) {

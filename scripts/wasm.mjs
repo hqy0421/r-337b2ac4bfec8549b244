@@ -15,6 +15,34 @@ const get = index => [0x20, index];
 const set = index => [0x21, index];
 const load = offset => [...get(2), 0x2b, 3, offset];
 
+// Compact dot artifact: same half-open interleaved-block ABI shape as the f64
+// kernel, but every sample, product and accumulator step is float32. The page
+// holds interleaved f32 pairs (8-byte stride) and the signature is
+// (pairCount: i32, carry: f32) -> f32.
+export function emitCompactDot() {
+  const f32Load = offset => [...get(2), 0x2a, 2, offset];
+  const body = [
+    2, 1, 0x7f, 2, 0x7d,
+    0x02, 0x40, 0x03, 0x40,
+    ...get(0), 0x45, 0x0d, 1,
+    ...f32Load(0), ...set(3),
+    ...f32Load(4), ...set(4),
+    ...get(1), ...get(3), ...get(4), 0x94, 0x92, ...set(1),
+    ...get(2), 0x41, 8, 0x6a, ...set(2),
+    ...get(0), 0x41, 1, 0x6b, ...set(0),
+    0x0c, 0, 0x0b, 0x0b,
+    ...get(1), 0x0b
+  ];
+  return Uint8Array.from([
+    0, 97, 115, 109, 1, 0, 0, 0,
+    ...section(1, [1, 0x60, 2, 0x7f, 0x7d, 1, 0x7d]),
+    ...section(3, [1, 0]),
+    ...section(5, [1, 1, 1, 1]),
+    ...section(7, [2, ...name('memory'), 2, 0, ...name('fold_dot_compact'), 0, 0]),
+    ...section(10, [1, ...vector(body)])
+  ]);
+}
+
 export function emitKernel(id) {
   const formulas = {
     dot: [...get(1), ...get(3), ...get(4), 0xa2, 0xa0],

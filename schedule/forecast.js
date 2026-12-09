@@ -1,5 +1,6 @@
 import { engineAvailability } from '../catalog/capabilities.js';
 import { RouteUnavailable } from './router.js';
+import { compactAdmission, resolveRunTolerance } from '../signal/compact.js';
 
 function stateLabel(state) {
   switch (state) {
@@ -35,7 +36,12 @@ export function forecastExecution(workbench, input) {
   const state = workbench.inspect(kernel.id);
   const available = engineAvailability(kernel, workbench.caps);
   const mode = input.mode ?? 'auto';
-  const engines = ['native', 'compat'].map(route => {
+  const calibration = workbench.assets.resolvedCalibrations?.get(kernel.id) ?? null;
+  const tolerance = resolveRunTolerance(input, calibration);
+  const compactScreen = kernel.compact && (mode === 'auto' || mode === 'compact')
+    ? compactAdmission({ kernel, window: workbench.window(input), calibration, tolerance, caps: workbench.caps })
+    : null;
+  const engines = ['native', 'compat', 'compact'].map(route => {
     const ready = state[route] === 'ready';
     const history = observations(workbench.history, kernel.id, route, ready);
     return {
@@ -48,10 +54,10 @@ export function forecastExecution(workbench, input) {
     };
   });
   try {
-    const decision = workbench.select(kernel, mode, points);
-    return { decision, engines, points, issue: null };
+    const decision = workbench.select(kernel, mode, points, compactScreen);
+    return { decision, engines, points, tolerance, compactScreen, issue: null };
   } catch (error) {
     if (!(error instanceof RouteUnavailable)) throw error;
-    return { decision: null, engines, points, issue: error.reason };
+    return { decision: null, engines, points, tolerance, compactScreen, issue: error.reason };
   }
 }
